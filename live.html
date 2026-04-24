@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bandsintown API Events</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Lexend+Deca&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Lexend Deca', sans-serif;
+            background-color: #434343;
+            color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: start;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        #events-container {
+            width: 100%;
+            max-width: 800px;
+        }
+        
+        .event-item {
+            display: block;
+            padding: 15px;
+            border: 1px solid #ffffff;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            text-decoration: none;
+            color: inherit;
+            transition: opacity 0.3s ease;
+            text-align: center;
+            font-size: 13px;
+            letter-spacing: 0.5px;
+        }
+        
+        .event-item:last-child { margin-bottom: 0; }
+        
+        .event-item.past {
+            opacity: 0.8; 
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        .loading, .error {
+            text-align: center;
+            font-size: 1.2rem;
+            padding: 40px;
+        }
+        
+        #toggle-past-btn {
+            background-color: transparent;
+            color: #ffffff;
+            border: 1px solid #ffffff;
+            padding: 10px 15px;
+            margin: 20px auto; 
+            display: block;
+            cursor: pointer;
+            border-radius: 5px;
+            font-family: 'Lexend Deca', sans-serif;
+            font-size: 14px;
+            transition: background-color 0.3s;
+            text-transform: uppercase;
+        }
+
+        #toggle-past-btn:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+        
+        .year-separator {
+            text-align: center;
+            margin: 30px 0 15px 0;
+            font-size: 60px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: 900;
+            color: #ffffff;
+            padding-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="events-container">
+        <div class="loading">Lade Termine...</div>
+        <div id="future-events-container"></div>
+        <button id="toggle-past-btn" style="display:none;">Ältere Konzerte anzeigen</button>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const artistId = '15562924';
+            const appId = 'c5ffbcbf360877c5733fc4752da75060';
+            const apiUrl = `https://rest.bandsintown.com/artists/id_${artistId}/events?app_id=${appId}&date=all`;
+
+            let pastEventsData = []; 
+
+            const eventsContainer = document.getElementById('events-container');
+            const futureEventsContainer = document.getElementById('future-events-container');
+            const togglePastBtn = document.getElementById('toggle-past-btn');
+            const loadingIndicator = document.querySelector('.loading');
+
+            const fetchEventsWithRetry = async (url, maxRetries = 5) => {
+                for (let i = 0; i < maxRetries; i++) {
+                    try {
+                        const response = await fetch(url);
+                        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                        return await response.json();
+                    } catch (error) {
+                        if (i === maxRetries - 1) throw error; 
+                        const delay = Math.pow(2, i) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    }
+                }
+            };
+
+            const createEventItem = (event, isPast) => {
+                const eventItem = document.createElement('a');
+                eventItem.className = 'event-item';
+                if (isPast) eventItem.classList.add('past');
+
+                const eventDate = new Date(event.datetime);
+                const ticketUrl = event.offers && event.offers.length > 0 ? event.offers[0].url : event.url;
+                eventItem.href = ticketUrl;
+                eventItem.target = '_blank';
+                eventItem.rel = 'noopener noreferrer';
+
+                const day = String(eventDate.getDate()).padStart(2, '0');
+                const month = String(eventDate.getMonth() + 1).padStart(2, '0');
+                const year = eventDate.getFullYear().toString().slice(-2);
+                const formattedDate = `${day}.${month}.${year}`;
+
+                const city = event.venue.city;
+                const venue = event.venue.name;
+
+                eventItem.textContent = `${formattedDate} - ${city} | ${venue}`;
+                return eventItem;
+            };
+
+            // Angepasst: Prüft bei jedem Item dynamisch, ob es in der Vergangenheit liegt
+            const groupAndRender = (container, events) => {
+                let currentYear = null;
+                const now = new Date();
+                
+                events.forEach(event => {
+                    const eventDate = new Date(event.datetime);
+                    const year = eventDate.getFullYear();
+
+                    if (year !== currentYear) {
+                        currentYear = year;
+                        const yearHeading = document.createElement('h4');
+                        yearHeading.className = 'year-separator';
+                        yearHeading.textContent = currentYear;
+                        container.appendChild(yearHeading);
+                    }
+
+                    const isPast = eventDate < now;
+                    const item = createEventItem(event, isPast);
+                    container.appendChild(item);
+                });
+            };
+
+            togglePastBtn.addEventListener('click', () => {
+                if (pastEventsData.length === 0) {
+                    const messageBox = document.createElement('div');
+                    messageBox.className = 'error';
+                    messageBox.textContent = 'Die Daten der vergangenen Konzerte werden noch geladen oder es sind keine verfügbar.';
+                    eventsContainer.appendChild(messageBox);
+                    return;
+                }
+
+                const newWindow = window.open('', 'PastConcerts', 'width=600,height=800,scrollbars=yes');
+                if (!newWindow) {
+                    const messageBox = document.createElement('div');
+                    messageBox.className = 'error';
+                    messageBox.textContent = 'Pop-up geblockt. Bitte erlauben Sie Pop-ups, um ältere Konzerte anzuzeigen.';
+                    eventsContainer.appendChild(messageBox);
+                    return;
+                }
+
+                let pastEventsHtml = '';
+                let currentYear = null;
+
+                pastEventsData.forEach(event => {
+                    const eventDate = new Date(event.datetime);
+                    const year = eventDate.getFullYear();
+
+                    if (year !== currentYear) {
+                        currentYear = year;
+                        pastEventsHtml += `<h4 class="year-separator">${currentYear}</h4>`;
+                    }
+                    
+                    const day = String(eventDate.getDate()).padStart(2, '0');
+                    const month = String(eventDate.getMonth() + 1).padStart(2, '0');
+                    const eventYear = eventDate.getFullYear().toString().slice(-2);
+                    const formattedDate = `${day}.${month}.${eventYear}`;
+                    
+                    const city = event.venue.city;
+                    const venue = event.venue.name;
+                    const ticketUrl = event.offers && event.offers.length > 0 ? event.offers[0].url : event.url;
+
+                    pastEventsHtml += `
+                        <a class="event-item past" href="${ticketUrl}" target="_blank" rel="noopener noreferrer">
+                            ${formattedDate} - ${city} | ${venue}
+                        </a>
+                    `;
+                });
+
+                const fullHtml = `
+                    <!DOCTYPE html>
+                    <html lang="de">
+                    <head>
+                        <meta charset="UTF-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                        <title>Ältere Konzerte</title>
+                        <link href="https://fonts.googleapis.com/css2?family=Lexend+Deca&display=swap" rel="stylesheet">
+                        <style>
+                            body { font-family: 'Lexend Deca', sans-serif; background-color: #434343; color: #ffffff; padding: 20px; margin: 0; }
+                            #past-list-container { width: 100%; max-width: 800px; margin: 0 auto; }
+                            .event-item { display: block; padding: 15px; border: 1px solid rgba(255,255,255,0.4); border-radius: 5px; margin-bottom: 10px; text-decoration: none; color: inherit; text-align: center; font-size: 13px; letter-spacing: 0.5px; opacity: 0.8; }
+                            .year-separator { text-align: center; margin: 30px 0 15px 0; font-size: 60px; text-transform: uppercase; letter-spacing: 2px; font-weight: 900; color: #ffffff; padding-bottom: 5px; }
+                        </style>
+                    </head>
+                    <body>
+                        <div id="past-list-container">
+                            <h1 style="text-align:center; margin-bottom: 40px; text-transform:uppercase; font-size: 1.8rem;">Ältere Konzerte</h1>
+                            ${pastEventsHtml}
+                        </div>
+                    </body>
+                    </html>
+                `;
+
+                newWindow.document.write(fullHtml);
+                newWindow.document.close();
+            });
+
+            fetchEventsWithRetry(apiUrl)
+                .then(data => {
+                    if (loadingIndicator) loadingIndicator.remove();
+                    
+                    if (data && data.length > 0) {
+                        const now = new Date();
+                        const currentYear = now.getFullYear();
+                        const mainEvents = [];
+
+                        // Logik-Änderung: Aktuelles Jahr bleibt in der Hauptliste
+                        data.forEach(event => {
+                            const eventDate = new Date(event.datetime);
+                            if (eventDate < now) {
+                                if (eventDate.getFullYear() === currentYear) {
+                                    mainEvents.push(event); // Vergangene aus DIESEM Jahr
+                                } else {
+                                    pastEventsData.push(event); // Vergangene aus ALTEN Jahren
+                                }
+                            } else {
+                                mainEvents.push(event); // Zukünftige
+                            }
+                        });
+
+                        // Hauptliste: Aufsteigend sortieren (Januar -> Dezember / Nächstes -> Später)
+                        mainEvents.sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
+                        
+                        // Ältere Jahre: Absteigend sortieren (Neueste zuerst)
+                        pastEventsData.sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
+
+                        groupAndRender(futureEventsContainer, mainEvents);
+                        
+                        if (pastEventsData.length > 0) {
+                            togglePastBtn.style.display = 'block';
+                        }
+                        
+                        if (mainEvents.length === 0 && pastEventsData.length === 0) {
+                             eventsContainer.innerHTML = '<div class="error">Keine Termine gefunden.</div>';
+                        }
+                    } else {
+                        eventsContainer.innerHTML = '<div class="error">Keine Termine gefunden.</div>';
+                    }
+                })
+                .catch(error => {
+                    if (loadingIndicator) loadingIndicator.remove();
+                    console.error('Fehler beim Abrufen der Termine:', error);
+                    eventsContainer.innerHTML = '<div class="error">Termine konnten nicht geladen werden.</div>';
+                });
+        });
+    </script>
+
+</body>
+</html>
